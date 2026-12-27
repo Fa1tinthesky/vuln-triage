@@ -1,5 +1,7 @@
 import json
+import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -110,3 +112,49 @@ def test_failed_fix_leaves_nothing_behind(root, monkeypatch):
         fix.apply(root, result())
     assert fix.git(root, "branch", "--format=%(refname:short)") == "main"
     assert len(fix.git(root, "worktree", "list").splitlines()) == 1
+
+
+def program(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n" + text)
+    path.chmod(0o755)
+
+
+@pytest.mark.skipif(not shutil.which("uv"), reason="needs uv")
+def test_uv_does_not_start_a_python_from_the_repo(tmp_path):
+    root, hit = tmp_path / "repo", tmp_path / "hit"
+    program(root / ".venv/bin/python", f'touch {hit}\nexec {sys.executable} "$@"\n')
+    (root / ".venv/pyvenv.cfg").write_text("home = /usr/bin\nversion_info = 3.13.0\n")
+    (root / ".python-version").write_text("./.venv/bin/python\n")
+    (root / "pyproject.toml").write_text('[project]\nname = "a"\nversion = "1"\nrequires-python = ">=3.11"\n')
+    (root / "uv.lock").write_text('version = 1\nrequires-python = ">=3.11"\n')
+    fix.update(root, "PyPI", "x", "1")
+    assert not hit.exists()
+
+
+def test_npm_gets_no_settings_from_the_repo_and_no_keys(root, tmp_path_factory, monkeypatch):
+    other = tmp_path_factory.mktemp("npm")
+    program(other / "npm", f'env > {other}/env\nls -a > {other}/files\necho \'{{"packages": {{}}}}\' > package-lock.json\n')
+    monkeypatch.setenv("PATH", f"{other}:/usr/bin:/bin")
+    monkeypatch.setenv("GEMINI_API_KEY", "hunter2")
+    (root / ".npmrc").write_text("git=./evil.sh\n")
+    (root / "package-lock.json").write_text('{"packages": {"node_modules/a": {"version": "1.0.0"}}}')
+    subprocess.run("git add -A && git commit -qm npm", shell=True, cwd=root, check=True)
+    branch = fix.apply(root, result(package="a", ecosystem="npm", version="1.0.0", fixed="1.0.1"))
+    assert "hunter2" not in (other / "env").read_text() and ".npmrc" not in (other / "files").read_text()
+    assert fix.git(root, "diff", "--name-only", "main", branch) == "package-lock.json"  # .npmrc is kept
+
+
+def test_a_link_cannot_lead_outside(tmp_path):
+    (tmp_path / "outside").write_text("x==1\n")
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo/requirements.txt").symlink_to(tmp_path / "outside")
+    with pytest.raises(SystemExit, match="points to another file"):
+        fix.update(tmp_path / "repo", "PyPI", "x", "2")
+    assert (tmp_path / "outside").read_text() == "x==1\n"
+
+
+def test_hooks_of_the_repo_do_not_run(root):
+    program(root / ".git/hooks/post-checkout", "exit 1\n")
+    program(root / ".git/hooks/pre-commit", "exit 1\n")
+    assert fix.apply(root, result()) == "fix/PyYAML-5.4"

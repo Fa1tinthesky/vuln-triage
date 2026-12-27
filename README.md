@@ -20,7 +20,7 @@ uv run vuln-triage scan ~/some/repo      # no AI, no key
 uv run vuln-triage alerts                # phone alerts, needed before any AI call
 export GEMINI_API_KEY=...
 uv run vuln-triage triage ~/some/repo
-uv run vuln-triage approve GHSA-...
+uv run vuln-triage approve GHSA-...   # the full id that triage printed
 ```
 
 Triage sends parts of your source code to Google. Files that look like secrets are left out, but don't use it on code

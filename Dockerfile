@@ -6,5 +6,6 @@ COPY pyproject.toml uv.lock README.md ./
 COPY vuln_triage vuln_triage
 RUN uv sync --frozen --no-dev
 USER app
-RUN git config --global --add safe.directory '*'
+# mount the project here: docker run -v ~/some/repo:/repo
+RUN git config --global --add safe.directory /repo
 ENTRYPOINT ["/app/.venv/bin/vuln-triage"]

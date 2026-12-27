@@ -123,7 +123,8 @@ class Repo:
 
     def __init__(self, root: Path):
         self.root = root.resolve()
-        out = subprocess.run(["git", "-C", str(self.root), "ls-files", "-z"], capture_output=True, text=True)
+        out = subprocess.run([*guard.GIT, "-C", str(self.root), "ls-files", "-z"], capture_output=True, text=True,
+                             env=guard.clean_env())
         if out.returncode:
             raise SystemExit(f"{root} is not a git repository")
         self.files = [f for f in out.stdout.split("\0") if f and self.allowed(f)]

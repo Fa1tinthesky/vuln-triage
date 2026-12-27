@@ -13,6 +13,16 @@ SERVER = os.environ.get("VT_NTFY_SERVER", "https://ntfy.sh")
 LIMIT = int(os.environ.get("VT_DAILY_LIMIT", 40))
 
 
+# The scanned repo is not trusted, so its hooks and settings must not start programs
+GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+
+
+def clean_env(**extra: str) -> dict[str, str]:
+    """What other programs get to see. No keys or tokens."""
+    keep = ("PATH", "HOME", "USER", "LANG", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK")
+    return {k: os.environ[k] for k in keep if k in os.environ} | extra
+
+
 class Blocked(RuntimeError):
     pass
 

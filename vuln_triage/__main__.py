@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -20,9 +21,15 @@ def warn(repo: Path) -> None:
         print(f"NOT CHECKED, this tool can't read: {', '.join(locks)}. The versions there may differ.")
 
 
-def show(r: crew.Result) -> None:
+def proposal_id(repo: str, f: scan.Finding) -> str:
+    """One id per repo and version, so an approval can't land on another project's fix."""
+    return f"{f.id}-{hashlib.sha256(json.dumps([repo, f.package, f.version]).encode()).hexdigest()[:8]}"
+
+
+def show(r: crew.Result, key: str, repo: str) -> None:
     f = r.finding
-    print(f"\n[{r.priority.upper()}] {f.package} {f.version} -> {f.fixed or 'no fix yet'}  {f.id}")
+    print(f"\n[{r.priority.upper()}] {f.package} {f.version} -> {f.fixed or 'no fix yet'}  {key}")
+    print(f"  In {clean(repo)}")
     print(f"  {f.severity}, attack chance {f.epss:.1%}{', USED IN REAL ATTACKS' if f.exploited else ''}")
     came = [f"by {crew.names(f.via)}"] if f.via else []
     if f.via or f.dev:
@@ -77,16 +84,17 @@ def command() -> None:
             return print("No known vulnerabilities")
         results = asyncio.run(crew.run(findings, repo))
         for r in results:
-            show(r)
-            waiting[r.finding.id] = {"repo": str(repo.root), "result": r.model_dump()}
+            key = proposal_id(str(repo.root), r.finding)
+            show(r, key, str(repo.root))
+            waiting[key] = {"repo": str(repo.root), "result": r.model_dump()}
             guard.audit("proposal", **{"vulnerability.id": r.finding.id, "event.severity": r.priority})
         store.write_text(json.dumps(waiting, indent=1))
         if rest := len(findings) - len(results):
             print(f"\nNOT LOOKED AT: {rest} more findings. See them all with: vuln-triage scan {a.repo}")
         print("\nNothing has changed yet. Next: vuln-triage approve <id>, or reject <id>")
     elif a.cmd == "list":
-        for w in waiting.values():
-            show(crew.Result(**w["result"]))
+        for key, w in waiting.items():
+            show(crew.Result(**w["result"]), key, w["repo"])
     else:
         if a.id not in waiting:
             raise SystemExit("No such proposal")

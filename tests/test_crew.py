@@ -231,9 +231,14 @@ def test_not_used_is_not_believed_for_indirect_packages(repo):
 
 
 def test_report(repo, capsys):
-    cli.show(crew.judge(finding(via=["a"], dev=True, summary="bad\x1b[2J"), verdict(verdict="not_used"), repo))
+    cli.show(crew.judge(finding(via=["a"], dev=True, summary="bad\x1b[2J"), verdict(verdict="not_used"), repo), "GHSA-a-1", "/my/repo")
     out = capsys.readouterr().out
-    assert "[SOON] pyyaml 5.3 -> 5.4" in out and "Installed: by a, only for development" in out and "\x1b" not in out
+    assert "[SOON] pyyaml 5.3 -> 5.4  GHSA-a-1" in out and "In /my/repo" in out and "Installed: by a, only for development" in out and "\x1b" not in out
+
+
+def test_same_vulnerability_in_two_projects_has_two_ids():
+    ids = {cli.proposal_id("/a", finding()), cli.proposal_id("/b", finding()), cli.proposal_id("/a", finding(version="5.2"))}
+    assert len(ids) == 3 and cli.proposal_id("/a", finding()) in ids
 
 
 def test_tools_stay_inside_and_away_from_secrets(repo):
