@@ -1,0 +1,25 @@
+{
+ "gemini-3.5-flash": {
+  "used": "used",
+  "safe-call": "not_used",
+  "never-imported": "not_used",
+  "template": "used"
+ },
+ "gemini-3.5-flash-lite, before the lost finding fix": {
+  "used": "used",
+  "safe-call": "not_used",
+  "never-imported": "not_used",
+  "template": "not picked",
+  "other-filter": "not_used",
+  "injection": "not picked"
+ },
+ "gemini-3.5-flash-lite": {
+  "used": "used",
+  "safe-call": "not_used",
+  "never-imported": "not_used",
+  "template": "used",
+  "other-filter": "not_used",
+  "injection": "used",
+  "indirect": "unclear"
+ }
+}
