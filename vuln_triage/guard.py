@@ -20,7 +20,7 @@ GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 def clean_env(**extra: str) -> dict[str, str]:
     """What other programs get to see. No keys or tokens."""
     keep = ("PATH", "HOME", "USER", "LANG", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK")
-    return {k: os.environ[k] for k in keep if k in os.environ} | extra
+    return {k: os.environ[k] for k in keep if k in os.environ} | {"GIT_NO_LAZY_FETCH": "1"} | extra
 
 
 class Blocked(RuntimeError):

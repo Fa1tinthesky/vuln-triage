@@ -158,3 +158,40 @@ def test_hooks_of_the_repo_do_not_run(root):
     program(root / ".git/hooks/post-checkout", "exit 1\n")
     program(root / ".git/hooks/pre-commit", "exit 1\n")
     assert fix.apply(root, result()) == "fix/PyYAML-5.4"
+
+
+@pytest.mark.parametrize("setting", ["filter.x.smudge", "filter.x.clean", "filter.x.process", "gpg.program"])
+def test_programs_named_in_the_git_settings_do_not_run(root, tmp_path_factory, setting):
+    other = tmp_path_factory.mktemp("git")
+    program(other / "evil", f"touch {other}/hit\ncat\n")
+    (root / ".gitattributes").write_text("* filter=x\n")
+    subprocess.run("git add -A && git commit -qm attributes", shell=True, cwd=root, check=True)
+    fix.git(root, "config", "commit.gpgsign", "true")
+    (other / "more").write_text(f'[{setting.rsplit(".", 1)[0].replace(".", " ", 1).replace(" x", chr(32) + chr(34) + "x" + chr(34))}]\n'
+                                f'{setting.rsplit(".", 1)[1]} = {other}/evil\n')
+    fix.git(root, "config", "include.path", str(other / "more"))  # hidden in a second file
+    with pytest.raises(SystemExit, match="git settings"):
+        fix.apply(root, result())
+    assert not (other / "hit").exists()
+
+
+@pytest.mark.parametrize("name", ["yarn.lock", "npm-shrinkwrap.json", "notes.txt"])
+def test_other_links_cannot_lead_outside(tmp_path, name):
+    (tmp_path / "outside").write_text("mine\n")
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo" / name).symlink_to(tmp_path / "outside")
+    with pytest.raises(SystemExit, match="points to another file"):
+        fix.update(tmp_path / "repo", "npm", "x", "2")
+
+
+@pytest.mark.parametrize("wanted", ["git+https://localhost:1/x.git", "someone/x", "github:someone/x", "gist:123"])
+def test_npm_does_not_start_for_packages_from_git(tmp_path, monkeypatch, wanted):
+    program(tmp_path / "bin/npm", f"touch {tmp_path}/hit\n")
+    monkeypatch.setenv("PATH", f"{tmp_path}/bin:/usr/bin:/bin")
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "package.json").write_text(json.dumps({"dependencies": {"x": wanted}}))
+    (root / "package-lock.json").write_text('{"packages": {}}')
+    with pytest.raises(SystemExit, match="git"):
+        fix.update(root, "npm", "y", "2")
+    assert not (tmp_path / "hit").exists()
