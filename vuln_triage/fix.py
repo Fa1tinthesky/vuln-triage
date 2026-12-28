@@ -22,12 +22,22 @@ def git(root: Path, *args: str) -> str:
                           env=guard.clean_env()).stdout.strip()
 
 
+# Everything else is refused. Many git settings can start a program, and new versions add more.
+HARMLESS = re.compile(
+    r"core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol)"
+    r"|user\.(name|email)|init\.defaultbranch|pull\.(rebase|ff)|push\.(default|autosetupremote)"
+    r"|extensions\.(objectformat|refstorage)|lfs\.repositoryformatversion"
+    r"|remote\..+\.(url|pushurl|fetch|tagopt|prune|gh-resolved)|submodule\..+\.(url|active)"
+    r"|branch\..+\.(remote|merge|rebase|pushremote|description|vscode-merge-base|github-pr-owner-number|gh-merge-base)", re.I | re.S)
+
+
 def check_settings(root: Path) -> None:
     """A copied project can bring a .git/config that names programs, and git would start them."""
-    for line in git(root, "config", "--list", "--includes", "--show-scope", "--name-only").splitlines():
-        scope, _, key = line.partition("\t")
-        if scope in ("local", "worktree") and re.fullmatch(r"filter\..*\.(clean|smudge|process)|gpg\.(.*\.)?program", key, re.I):
-            raise SystemExit(f"The project's git settings start a program ({key}), so nothing was changed")
+    parts = git(root, "config", "--list", "-z", "--includes", "--show-scope", "--name-only").split("\0")
+    for scope, key in zip(parts[::2], parts[1::2]):
+        if scope not in ("system", "global", "command") and not HARMLESS.fullmatch(key):
+            raise SystemExit(f"The project's git settings contain {key!r}, which could start a program. Nothing was changed. "
+                             "If you trust it, make the update by hand.")
 
 
 def from_git(root: Path) -> list[str]:

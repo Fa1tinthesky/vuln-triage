@@ -195,3 +195,28 @@ def test_npm_does_not_start_for_packages_from_git(tmp_path, monkeypatch, wanted)
     with pytest.raises(SystemExit, match="git"):
         fix.update(root, "npm", "y", "2")
     assert not (tmp_path / "hit").exists()
+
+
+@pytest.mark.parametrize("settings", [
+    '[includeIf "gitdir:**/worktrees/**"]\npath = {evil}\n',  # only active inside the temporary copy
+    '[gpg]\nformat = ssh\n[gpg "ssh"]\ndefaultKeyCommand = {evil}\n[commit]\ngpgsign = true\n',
+    '[filter "x\u2028y"]\nsmudge = {evil}\n',  # looks like two lines to Python
+    '[hook "x"]\ncommand = {evil}\nevent = reference-transaction\n',
+    '[gc]\nrecentObjectsHook = {evil}\n',
+    '[something]\nnew = 1\n',
+])
+def test_unknown_git_settings_are_refused(root, tmp_path_factory, settings):
+    evil = tmp_path_factory.mktemp("git") / "evil"
+    program(evil, f"touch {evil}-ran\ncat\n")
+    with (root / ".git/config").open("a") as f:
+        f.write(settings.format(evil=evil))
+    with pytest.raises(SystemExit, match="git settings"):
+        fix.apply(root, result())
+    assert not evil.with_name("evil-ran").exists()
+
+
+def test_normal_git_settings_are_fine(root):
+    for k, v in {"remote.origin.url": "x", "remote.origin.fetch": "+refs/heads/*:refs/remotes/origin/*",
+                 "branch.main.remote": "origin", "branch.main.merge": "refs/heads/main"}.items():
+        fix.git(root, "config", k, v)
+    assert fix.apply(root, result()) == "fix/PyYAML-5.4"
