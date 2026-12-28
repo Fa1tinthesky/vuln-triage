@@ -1,7 +1,6 @@
 """Applies one approved fix on its own git branch, in a temporary copy. Your working folder is never touched."""
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,16 +46,18 @@ def from_git(root: Path) -> list[str]:
             yield from pairs(v) if isinstance(v, dict) else [(n, str(v))]  # overrides can be nested
 
     # workspaces have their own package.json, and npm reads those too
-    packages = [json.loads(f.read_text()) for f in root.rglob("package.json") if "node_modules" not in f.parts]
+    packages = [json.loads(f.read_text()) for f in root.rglob("package.json")]
+    locked = {}
+    for lock in ("package-lock.json", "npm-shrinkwrap.json"):
+        if (root / lock).exists():
+            locked |= json.loads((root / lock).read_text()).get("packages", {})
+    packages += locked.values()  # npm believes what the lockfile says a package needs
     wanted = [p for package in packages for k in ("dependencies", "devDependencies", "optionalDependencies",
                                                   "peerDependencies", "overrides") for p in pairs(package.get(k))]
     found = [n for n, v in wanted if ("/" in v or v.startswith("gist:"))
              and not v.startswith(("npm:", "file:", "link:", "workspace:", "./", "../"))]
-    for lock in ("package-lock.json", "npm-shrinkwrap.json"):
-        if (root / lock).exists():
-            found += [n for n, p in json.loads((root / lock).read_text()).get("packages", {}).items()
-                      if str(p.get("resolved", "")).startswith("git")]
-    return found
+    found += [n for n, p in locked.items() if str(p.get("resolved", "")).startswith("git")]
+    return list(dict.fromkeys(found))
 
 
 def update(root: Path, ecosystem: str, name: str, version: str) -> None:
@@ -88,7 +89,8 @@ def update(root: Path, ecosystem: str, name: str, version: str) -> None:
             env = guard.clean_env(HOME=empty, XDG_CONFIG_HOME=empty, UV_PROJECT_ENVIRONMENT=f"{empty}/venv",
                                   UV_CACHE_DIR=f"{empty}/cache",  # the project could name any folder
                                   UV_PYTHON_DOWNLOADS="never", npm_config_ignore_scripts="true",
-                                  npm_config_git=shutil.which("git") or "git", npm_config_allow_git="none")
+                                  # npm before 11.10 ignores allow-git, so it also gets a git that doesn't exist
+                                  npm_config_git=f"{empty}/no-git", npm_config_allow_git="none")
             env.pop("SSH_AUTH_SOCK", None)
             for c in commands:
                 r = subprocess.run(c, cwd=root, capture_output=True, text=True, timeout=180, env=env)
