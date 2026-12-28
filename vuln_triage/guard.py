@@ -23,6 +23,13 @@ def clean_env(**extra: str) -> dict[str, str]:
     return {k: os.environ[k] for k in keep if k in os.environ} | {"GIT_NO_LAZY_FETCH": "1"} | extra
 
 
+def state() -> Path:
+    """The folder names your projects and their holes, so only you may read it."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    STATE.chmod(0o700)
+    return STATE
+
+
 class Blocked(RuntimeError):
     pass
 
@@ -31,7 +38,7 @@ def topic(create=False) -> str:
     # anyone who knows the topic can read the alerts, so it is random and they never name a repo
     f = STATE / "ntfy-topic"
     if create and not f.exists():
-        STATE.mkdir(parents=True, exist_ok=True)
+        state()
         f.touch(mode=0o600)
         f.write_text("vt-" + secrets.token_urlsafe(18))
     if not f.exists():
@@ -81,7 +88,7 @@ def count_call() -> int:
 
 def audit(action: str, outcome: str = "success", **fields) -> None:
     """One JSON line per event, with Elastic Common Schema names so a SIEM can read it."""
-    STATE.mkdir(parents=True, exist_ok=True)
+    state()
     event = {"@timestamp": datetime.now(UTC).isoformat(), "event.action": action, "event.outcome": outcome,
              "service.name": "vuln-triage", **fields}
     with open(STATE / "audit.jsonl", "a") as f:

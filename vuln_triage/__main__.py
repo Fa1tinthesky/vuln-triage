@@ -3,15 +3,15 @@ import asyncio
 import hashlib
 import json
 import os
-import re
+import unicodedata
 from pathlib import Path
 
 from . import crew, fix, guard, scan
 
 
 def clean(text: str) -> str:
-    """Advisories and AI answers are untrusted: keep control characters away from the terminal."""
-    return re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text)
+    """Lockfiles, advisories and AI answers are untrusted: no control characters or invisible ones that reorder text."""
+    return "".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in text)
 
 
 def warn(repo: Path) -> None:
@@ -28,7 +28,7 @@ def proposal_id(repo: str, f: scan.Finding) -> str:
 
 def show(r: crew.Result, key: str, repo: str) -> None:
     f = r.finding
-    print(f"\n[{r.priority.upper()}] {f.package} {f.version} -> {f.fixed or 'no fix yet'}  {key}")
+    print("\n" + clean(f"[{r.priority.upper()}] {f.package} {f.version} -> {f.fixed or 'no fix yet'}  {key}"))
     print(f"  In {clean(repo)}")
     print(f"  {f.severity}, attack chance {f.epss:.1%}{', USED IN REAL ATTACKS' if f.exploited else ''}")
     came = [f"by {crew.names(f.via)}"] if f.via else []
@@ -45,6 +45,8 @@ def main() -> None:
         command()
     except guard.Blocked as e:
         raise SystemExit(str(e))
+    except SystemExit as e:  # its text can come from npm or uv, which repeat what the project says
+        raise SystemExit(clean(e.code) if isinstance(e.code, str) else e.code) from None
 
 
 def command() -> None:
@@ -70,8 +72,8 @@ def command() -> None:
         warn(a.repo)
         findings = scan.scan(a.repo)
         for f in findings:
-            print(f"{f.severity:<9} {f.epss:>6.1%} {'ATTACKED ' if f.exploited else ''}{f.package} {f.version} -> "
-                  f"{f.fixed or '?'}  {f.id}  {clean(f.summary)[:80]}")
+            print(clean(f"{f.severity:<9} {f.epss:>6.1%} {'ATTACKED ' if f.exploited else ''}{f.package} {f.version} -> "
+                        f"{f.fixed or '?'}  {f.id}  {f.summary[:80]}"))
         print(f"{len(findings)} known vulnerabilities")
     elif a.cmd == "triage":
         guard.topic()

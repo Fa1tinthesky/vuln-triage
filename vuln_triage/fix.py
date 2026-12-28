@@ -42,10 +42,15 @@ def check_settings(root: Path) -> None:
 
 def from_git(root: Path) -> list[str]:
     """Packages that npm would download with git and then prepare by running npm inside them."""
-    package = json.loads((root / "package.json").read_text()) if (root / "package.json").exists() else {}
-    wanted = {n: str(v) for k in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
-              for n, v in (package.get(k) or {}).items()}
-    found = [n for n, v in wanted.items() if ("/" in v or v.startswith("gist:"))
+    def pairs(wanted):
+        for n, v in (wanted or {}).items():
+            yield from pairs(v) if isinstance(v, dict) else [(n, str(v))]  # overrides can be nested
+
+    # workspaces have their own package.json, and npm reads those too
+    packages = [json.loads(f.read_text()) for f in root.rglob("package.json") if "node_modules" not in f.parts]
+    wanted = [p for package in packages for k in ("dependencies", "devDependencies", "optionalDependencies",
+                                                  "peerDependencies", "overrides") for p in pairs(package.get(k))]
+    found = [n for n, v in wanted if ("/" in v or v.startswith("gist:"))
              and not v.startswith(("npm:", "file:", "link:", "workspace:", "./", "../"))]
     for lock in ("package-lock.json", "npm-shrinkwrap.json"):
         if (root / lock).exists():
@@ -81,6 +86,7 @@ def update(root: Path, ecosystem: str, name: str, version: str) -> None:
         with tempfile.TemporaryDirectory() as empty:
             # an empty home also keeps the user's own registry logins away
             env = guard.clean_env(HOME=empty, XDG_CONFIG_HOME=empty, UV_PROJECT_ENVIRONMENT=f"{empty}/venv",
+                                  UV_CACHE_DIR=f"{empty}/cache",  # the project could name any folder
                                   UV_PYTHON_DOWNLOADS="never", npm_config_ignore_scripts="true",
                                   npm_config_git=shutil.which("git") or "git", npm_config_allow_git="none")
             env.pop("SSH_AUTH_SOCK", None)
